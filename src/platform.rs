@@ -74,6 +74,39 @@ pub fn center_window_when_ready<T: slint::ComponentHandle + 'static>(component: 
     }
 }
 
+#[cfg(windows)]
+fn bring_to_front_win32(window: &slint::Window) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+
+    let slint_handle = window.window_handle();
+    let Ok(raw) = slint_handle.window_handle() else {
+        return false;
+    };
+    let RawWindowHandle::Win32(win32) = raw.as_raw() else {
+        return false;
+    };
+    let hwnd = win32.hwnd.get() as _;
+
+    unsafe {
+        ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd) != 0
+    }
+}
+
+pub fn bring_to_front(window: &slint::Window) {
+    #[cfg(windows)]
+    {
+        let _ = bring_to_front_win32(window);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
+}
+
 pub fn cursor_position() -> (i32, i32) {
     #[cfg(windows)]
     {

@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod activation;
 mod app;
 mod autostart;
 mod icon;
@@ -16,6 +17,7 @@ fn main() {
         Err(_) => return,
     };
     if !instance.is_single() {
+        activation::notify_existing();
         return;
     }
 

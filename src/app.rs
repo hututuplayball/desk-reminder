@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Local, Timelike};
@@ -29,10 +31,14 @@ pub struct App {
     snoozes: HashMap<String, DateTime<Local>>,
     alert_drag_origin: slint::PhysicalPosition,
     alert_drag_cursor: (i32, i32),
+    activation_flag: Arc<AtomicBool>,
     tick_timer: Timer,
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let activation_flag = Arc::new(AtomicBool::new(false));
+    crate::activation::listen(activation_flag.clone());
+
     let ui = MainWindow::new()?;
     let alert = AlertWindow::new()?;
     let tray = TrayIcon::new()?;
@@ -54,6 +60,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         snoozes: HashMap::new(),
         alert_drag_origin: slint::PhysicalPosition::new(0, 0),
         alert_drag_cursor: (0, 0),
+        activation_flag,
         tick_timer: Timer::default(),
     }));
 
@@ -320,6 +327,11 @@ impl App {
     fn show_main(&mut self) {
         let _ = self.ui.show();
         self.ui.window().request_redraw();
+    }
+
+    fn activate_window(&mut self) {
+        self.show_main();
+        crate::platform::bring_to_front(self.ui.window());
     }
 
     fn refresh_ui(&self) {
@@ -744,6 +756,9 @@ impl App {
     }
 
     fn tick(&mut self) {
+        if self.activation_flag.swap(false, Ordering::Relaxed) {
+            self.activate_window();
+        }
         if self.paused {
             return;
         }
@@ -874,25 +889,21 @@ impl App {
     }
 
     fn set_autostart(&mut self, enabled: bool) {
-        let result = crate::autostart::set_enabled(enabled);
+        let _ = crate::autostart::set_enabled(enabled);
         let actual = crate::autostart::is_enabled();
         self.ui.set_settings_autostart(actual);
-        match result {
-            Ok(()) => {
-                self.ui.set_settings_message(
-                    if actual {
-                        "已开启开机自启"
-                    } else {
-                        "已关闭开机自启"
-                    }
-                    .into(),
-                );
+    }
+
+    fn show_settings_message(&mut self, message: String) {
+        self.ui.set_settings_message(message.clone().into());
+        let weak = self.ui.as_weak();
+        Timer::single_shot(Duration::from_secs(3), move || {
+            if let Some(ui) = weak.upgrade() {
+                if ui.get_settings_message().as_str() == message {
+                    ui.set_settings_message("".into());
+                }
             }
-            Err(error) => {
-                self.ui
-                    .set_settings_message(format!("设置失败：{}", error).into());
-            }
-        }
+        });
     }
 
     fn set_start_minimized(&mut self, enabled: bool) {
@@ -924,12 +935,8 @@ impl App {
             .map_err(|error| error.to_string())
             .and_then(|json| std::fs::write(&path, json).map_err(|error| error.to_string()));
         match result {
-            Ok(()) => self
-                .ui
-                .set_settings_message(format!("已导出到 {}", path.display()).into()),
-            Err(error) => self
-                .ui
-                .set_settings_message(format!("导出失败：{}", error).into()),
+            Ok(()) => self.show_settings_message(format!("已导出到 {}", path.display())),
+            Err(error) => self.show_settings_message(format!("导出失败：{}", error)),
         }
     }
 
@@ -962,12 +969,11 @@ impl App {
                 self.ui
                     .set_settings_start_minimized(self.store.data.settings.start_minimized);
                 self.refresh_ui();
-                self.ui
-                    .set_settings_message(format!("已导入 {} 条提醒", count).into());
+                self.show_settings_message(format!("已导入 {} 条提醒", count));
             }
-            Err(_) => self.ui.set_settings_message(
-                "导入失败：文件不是有效的提醒数据".into(),
-            ),
+            Err(_) => {
+                self.show_settings_message("导入失败：文件不是有效的提醒数据".into())
+            }
         }
     }
 }

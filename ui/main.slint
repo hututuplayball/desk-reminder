@@ -1,0 +1,1550 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+
+export global Theme {
+    out property <color> bg: #F3F5F9;
+    out property <color> card: #FFFFFF;
+    out property <color> text: #1E2230;
+    out property <color> sub: #7C8296;
+    out property <color> line: #E6E9F0;
+    out property <color> accent: #4F7CFF;
+    out property <color> accent-dark: #3D68E8;
+    out property <color> accent-soft: #EAF0FF;
+    out property <color> danger: #E5484D;
+    out property <color> danger-soft: #FDECEC;
+}
+
+export struct ReminderRow {
+    id: string,
+    title: string,
+    time-label: string,
+    meta-label: string,
+    enabled: bool,
+    selected: bool,
+}
+
+component AppButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> primary: true;
+    in property <bool> danger: false;
+    callback clicked;
+
+    height: 40px;
+    border-radius: 10px;
+    background: danger
+        ? (press.pressed ? #C93A3F : Theme.danger)
+        : primary
+            ? (press.pressed ? Theme.accent-dark : Theme.accent)
+            : (press.pressed ? #E9EDF5 : Theme.card);
+    border-width: (primary || danger) ? 0px : 1px;
+    border-color: Theme.line;
+
+    press := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.label;
+        color: (primary || danger) ? #FFFFFF : Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> selected: false;
+    in property <length> chip-width: 54px;
+    callback clicked;
+
+    width: chip-width;
+    height: 32px;
+    border-radius: 9px;
+    background: selected ? Theme.accent : Theme.card;
+    border-width: 1px;
+    border-color: selected ? Theme.accent : Theme.line;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.label;
+        color: selected ? #FFFFFF : Theme.text;
+        font-size: 13px;
+        font-weight: selected ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Switch inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled(bool);
+
+    width: 42px;
+    height: 24px;
+    border-radius: 12px;
+    background: checked ? Theme.accent : #D6DBE5;
+    animate background {
+        duration: 120ms;
+    }
+
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        y: 3px;
+        x: checked ? parent.width - 21px : 3px;
+        border-radius: 9px;
+        background: #FFFFFF;
+        animate x {
+            duration: 120ms;
+        }
+    }
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled(!root.checked);
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "提醒助手";
+    width: 400px;
+    height: 656px;
+    background: Theme.bg;
+    default-font-family: "Microsoft YaHei UI";
+    icon: root.window-icon;
+
+    in property <image> window-icon;
+
+    // 0 = list, 1 = editor, 2 = settings
+    in-out property <int> view: 0;
+    in-out property <[ReminderRow]> reminders: [];
+    in-out property <bool> app-paused: false;
+    in-out property <bool> manage-mode: false;
+    in-out property <string> search-text: "";
+    in-out property <int> reminder-count: 0;
+    in-out property <string> summary-label: "";
+    in-out property <string> batch-label: "删除所选";
+    in-out property <string> batch-title: "删除选中的提醒？";
+    in-out property <bool> batch-confirm: false;
+    in-out property <bool> all-selected: false;
+    property <string> drag-id: "";
+    property <length> drag-start-y: 0px;
+    property <length> drag-offset: 0px;
+    property <bool> drag-active: false;
+    property <bool> drag-settling: false;
+    property <int> drag-from: -1;
+    property <int> drag-to: -1;
+    property <length> drag-scroll: 0px;
+    property <bool> drag-near-top: false;
+    property <bool> drag-near-bottom: false;
+    property <string> drop-id: "";
+    property <length> drop-offset: 0px;
+    property <bool> sb-dragging: false;
+    property <length> sb-start-y: 0px;
+    property <length> sb-start-content: 0px;
+
+    in-out property <string> ed-id: "";
+    in-out property <string> ed-title: "";
+    in-out property <string> ed-hour: "09";
+    in-out property <string> ed-minute: "00";
+    in-out property <int> ed-kind: 0;
+    in-out property <bool> ed-d1: true;
+    in-out property <bool> ed-d2: true;
+    in-out property <bool> ed-d3: true;
+    in-out property <bool> ed-d4: true;
+    in-out property <bool> ed-d5: true;
+    in-out property <bool> ed-d6: false;
+    in-out property <bool> ed-d7: false;
+    in-out property <string> ed-interval: "45";
+    in-out property <string> ed-start-hour: "09";
+    in-out property <string> ed-start-minute: "00";
+    in-out property <string> ed-end-hour: "18";
+    in-out property <string> ed-end-minute: "00";
+    in-out property <string> ed-error: "";
+    in-out property <bool> ed-confirm-delete: false;
+
+    in-out property <bool> settings-autostart: false;
+    in-out property <bool> settings-start-minimized: false;
+    in-out property <int> settings-snooze: 5;
+    in-out property <string> settings-message: "";
+    in property <string> app-version: "0.1.0";
+
+    callback add-requested();
+    callback edit-requested(string);
+    callback delete-requested(string);
+    callback toggle-requested(string, bool);
+    callback search-changed(string);
+    callback manage-toggled();
+    callback select-toggled(string);
+    callback select-all-requested();
+    callback move-requested(string, length);
+    callback batch-delete-requested();
+    callback batch-confirmed();
+    callback batch-cancelled();
+    callback save-requested();
+    callback cancel-requested();
+    callback open-settings-requested();
+    callback close-settings-requested();
+    callback autostart-toggled(bool);
+    callback start-minimized-toggled(bool);
+    callback snooze-changed(int);
+    callback import-requested();
+    callback export-requested();
+    callback open-data-dir-requested();
+    callback quit-requested();
+
+    if view == 0 : VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: "提醒";
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                if root.summary-label != "" : Text {
+                    text: root.summary-label;
+                    font-size: 12px;
+                    color: Theme.sub;
+                }
+            }
+            Text {
+                text: app-paused ? "已暂停" : "";
+                font-size: 12px;
+                color: Theme.danger;
+                height: 32px;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                if root.manage-mode : Chip {
+                    label: root.all-selected ? "取消全选" : "全选";
+                    selected: false;
+                    chip-width: 76px;
+                    height: 30px;
+                    clicked => {
+                        root.select-all-requested();
+                    }
+                }
+                Chip {
+                    label: root.manage-mode ? "完成" : "管理";
+                    selected: root.manage-mode;
+                    height: 30px;
+                    clicked => {
+                        root.manage-toggled();
+                    }
+                }
+                if !root.manage-mode : Chip {
+                    label: "设置";
+                    selected: false;
+                    height: 30px;
+                    clicked => {
+                        root.open-settings-requested();
+                    }
+                }
+            }
+        }
+
+        if root.reminder-count > 0 : HorizontalLayout {
+            Rectangle {
+                height: 38px;
+                horizontal-stretch: 1;
+                border-radius: 10px;
+                background: Theme.card;
+                border-width: 1px;
+                border-color: Theme.line;
+                clip: true;
+
+                TextInput {
+                    x: 12px;
+                    width: parent.width - 44px;
+                    height: parent.height;
+                    text <=> root.search-text;
+                    single-line: true;
+                    font-size: 14px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    selection-background-color: transparent;
+                    selection-foreground-color: Theme.text;
+                    edited => {
+                        root.search-changed(root.search-text);
+                    }
+                }
+
+                if root.search-text != "" : Rectangle {
+                    x: parent.width - 32px;
+                    y: (parent.height - 20px) / 2;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: Theme.line;
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "×";
+                        font-size: 14px;
+                        color: Theme.sub;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.search-text = "";
+                            root.search-changed("");
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: list-area.overflow > 0px ? 12px : 0px;
+            }
+        }
+
+        list-area := Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+
+            property <length> overflow: max(0px, list-scroll.content-height - self.height);
+            property <length> thumb-height: self.overflow <= 0px ? 0px : max(28px, self.height * self.height / max(1px, list-scroll.content-height));
+
+            list-scroll := ScrollView {
+                width: 100%;
+                height: 100%;
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                VerticalLayout {
+                    padding-right: list-area.overflow > 0px ? 12px : 0px;
+                    Rectangle {
+                        width: 100%;
+                        height: root.reminders.length * 90px - 6px;
+
+                for row[i] in reminders : Rectangle {
+                    y: i * 90px + (root.drag-id == row.id
+                        ? root.drag-offset + root.drag-scroll
+                        : (root.drag-active && root.drag-from < root.drag-to && i > root.drag-from && i <= root.drag-to ? -90px : 0px)
+                          + (root.drag-active && root.drag-to < root.drag-from && i >= root.drag-to && i < root.drag-from ? 90px : 0px));
+                    width: 100%;
+                    height: 84px;
+                    border-radius: 14px;
+                    background: Theme.card;
+                    border-width: 1px;
+                    border-color: root.drag-id == row.id ? Theme.accent : Theme.line;
+                    drop-shadow-color: root.drag-active && root.drag-id == row.id ? #00000024 : transparent;
+                    drop-shadow-blur: root.drag-active && root.drag-id == row.id ? 14px : 0px;
+                    drop-shadow-offset-y: root.drag-active && root.drag-id == row.id ? 5px : 0px;
+
+                    animate y {
+                        duration: root.drag-active && !root.drag-settling && root.drag-id == row.id ? 0ms : 150ms;
+                        easing: ease-out;
+                    }
+
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (root.manage-mode) {
+                                root.select-toggled(row.id);
+                            } else {
+                                root.edit-requested(row.id);
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+
+                        if root.manage-mode : VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: row.selected ? Theme.accent : Theme.card;
+                                border-width: 2px;
+                                border-color: row.selected ? Theme.accent : #C3C9D6;
+                                Rectangle {
+                                    visible: row.selected;
+                                    x: 7px;
+                                    y: 7px;
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: #FFFFFF;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: row.title;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                    color: row.enabled ? Theme.text : Theme.sub;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: row.time-label;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: row.enabled ? Theme.accent : Theme.sub;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: row.meta-label;
+                                    font-size: 12px;
+                                    color: Theme.sub;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+
+                        if !root.manage-mode && root.search-text == "" : TouchArea {
+                            width: 20px;
+                            height: 100%;
+                            mouse-cursor: pointer;
+
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down) {
+                                    root.drag-id = row.id;
+                                    root.drag-from = i;
+                                    root.drag-to = i;
+                                    root.drag-active = false;
+                                    root.drag-settling = false;
+                                    root.drag-start-y = self.absolute-position.y + self.mouse-y;
+                                    root.drag-offset = 0px;
+                                    root.drag-scroll = 0px;
+                                    root.drag-near-top = false;
+                                    root.drag-near-bottom = false;
+                                } else if (ev.kind == PointerEventKind.up) {
+                                    if (root.drag-id == row.id && !root.drag-settling) {
+                                        if (root.drag-active) {
+                                            let slots = root.drag-to - root.drag-from;
+                                            root.drag-settling = true;
+                                            root.drag-offset = slots * 90px - root.drag-scroll;
+                                            root.drop-id = row.id;
+                                            root.drop-offset = slots * 90px;
+                                            root.drag-near-top = false;
+                                            root.drag-near-bottom = false;
+                                        } else {
+                                            root.drag-id = "";
+                                            root.drag-offset = 0px;
+                                            root.edit-requested(row.id);
+                                        }
+                                    }
+                                } else if (ev.kind == PointerEventKind.cancel) {
+                                    if (root.drag-id == row.id && !root.drag-settling) {
+                                        root.drag-id = "";
+                                        root.drag-active = false;
+                                        root.drag-offset = 0px;
+                                        root.drag-scroll = 0px;
+                                        root.drag-near-top = false;
+                                        root.drag-near-bottom = false;
+                                    }
+                                }
+                            }
+
+                            moved => {
+                                if (root.drag-id == row.id && !root.drag-settling) {
+                                    let pointer-y = self.absolute-position.y + self.mouse-y;
+                                    let dy = pointer-y - root.drag-start-y;
+                                    if (!root.drag-active && (dy > 6px || dy < -6px)) {
+                                        root.drag-active = true;
+                                    }
+                                    if (root.drag-active) {
+                                        root.drag-offset = dy;
+                                        let slots = round((root.drag-offset + root.drag-scroll) / 90px);
+                                        root.drag-to = max(0, min(root.reminders.length - 1, root.drag-from + slots));
+                                        root.drag-near-top = pointer-y < list-scroll.absolute-position.y + 34px;
+                                        root.drag-near-bottom = pointer-y > list-scroll.absolute-position.y + list-scroll.height - 34px;
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 3px;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 3px;
+                                    Rectangle { width: 3px; height: 3px; border-radius: 1.5px; background: #B4BBC9; }
+                                    Rectangle { width: 3px; height: 3px; border-radius: 1.5px; background: #B4BBC9; }
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 3px;
+                                    Rectangle { width: 3px; height: 3px; border-radius: 1.5px; background: #B4BBC9; }
+                                    Rectangle { width: 3px; height: 3px; border-radius: 1.5px; background: #B4BBC9; }
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 3px;
+                                    Rectangle { width: 3px; height: 3px; border-radius: 1.5px; background: #B4BBC9; }
+                                    Rectangle { width: 3px; height: 3px; border-radius: 1.5px; background: #B4BBC9; }
+                                }
+                            }
+                        }
+
+                        if !root.manage-mode : VerticalLayout {
+                            alignment: center;
+                            Switch {
+                                checked: row.enabled;
+                                toggled(v) => {
+                                    root.toggle-requested(row.id, v);
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+            }
+
+            drop-timer := Timer {
+                interval: 160ms;
+                running: root.drop-id != "";
+                triggered => {
+                    let id = root.drop-id;
+                    let offset = root.drop-offset;
+                    root.drop-id = "";
+                    root.drag-id = "";
+                    root.drag-active = false;
+                    root.drag-settling = false;
+                    root.drag-from = -1;
+                    root.drag-to = -1;
+                    root.drag-offset = 0px;
+                    root.drag-scroll = 0px;
+                    root.drag-near-top = false;
+                    root.drag-near-bottom = false;
+                    root.move-requested(id, offset);
+                }
+            }
+
+            drag-scroll-timer := Timer {
+                interval: 24ms;
+                running: root.drag-active && !root.drag-settling && (root.drag-near-top || root.drag-near-bottom);
+                triggered => {
+                    if (root.drag-near-top && list-scroll.content-y < 0px) {
+                        let step = min(12px, -list-scroll.content-y);
+                        list-scroll.content-y += step;
+                        root.drag-scroll -= step;
+                    }
+                    if (root.drag-near-bottom) {
+                        let remain = max(0px, list-scroll.content-height - list-scroll.height + list-scroll.content-y);
+                        if (remain > 0px) {
+                            let step = min(12px, remain);
+                            list-scroll.content-y -= step;
+                            root.drag-scroll += step;
+                        }
+                    }
+                    let slots = round((root.drag-offset + root.drag-scroll) / 90px);
+                    root.drag-to = max(0, min(root.reminders.length - 1, root.drag-from + slots));
+                }
+            }
+            }
+
+            if list-area.overflow > 0px : Rectangle {
+                x: parent.width - 14px;
+                width: 14px;
+                height: 100%;
+                background: transparent;
+                clip: true;
+
+                sb-touch := TouchArea {
+                    width: 100%;
+                    height: 100%;
+
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down) {
+                            root.sb-dragging = true;
+                            root.sb-start-y = self.mouse-y;
+                            root.sb-start-content = list-scroll.content-y;
+                        } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                            root.sb-dragging = false;
+                        }
+                    }
+
+                    moved => {
+                        if (root.sb-dragging) {
+                            let range = list-area.height - list-area.thumb-height;
+                            if (range > 0px) {
+                                list-scroll.content-y = max(-list-area.overflow, min(0px, root.sb-start-content - (self.mouse-y - root.sb-start-y) * (list-area.overflow / range)));
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    x: 8px;
+                    y: (parent.height - list-area.thumb-height) * (-list-scroll.content-y / list-area.overflow);
+                    width: root.sb-dragging || sb-touch.has-hover ? 5px : 4px;
+                    height: list-area.thumb-height;
+                    border-radius: 2.5px;
+                    background: root.sb-dragging || sb-touch.has-hover ? #A9B2C4 : #C7CDD9;
+                }
+            }
+
+            if reminders.length == 0 : Rectangle {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                border-radius: 14px;
+                background: Theme.card;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 60px;
+                            height: 60px;
+                            border-radius: 30px;
+                            background: Theme.accent-soft;
+
+                            Rectangle {
+                                x: 28px;
+                                y: 14px;
+                                width: 4px;
+                                height: 18px;
+                                border-radius: 2px;
+                                background: Theme.accent;
+                            }
+                            Rectangle {
+                                x: 28px;
+                                y: 28px;
+                                width: 16px;
+                                height: 4px;
+                                border-radius: 2px;
+                                background: Theme.accent;
+                            }
+                            Rectangle {
+                                x: 26px;
+                                y: 26px;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: Theme.accent;
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.search-text == "" ? "还没有提醒" : "没有匹配的提醒";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: root.search-text == "" ? "点下方按钮，创建第一条提醒" : "换个关键词再试试";
+                        font-size: 12px;
+                        color: Theme.sub;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        if !root.manage-mode : AppButton {
+            label: "新建提醒";
+            width: root.width - 40px;
+            clicked => {
+                root.add-requested();
+            }
+        }
+
+        if root.manage-mode : AppButton {
+            label: root.batch-label;
+            danger: true;
+            width: root.width - 40px;
+            clicked => {
+                root.batch-delete-requested();
+            }
+        }
+    }
+
+    if view == 1 : VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            Chip {
+                label: "返回";
+                chip-width: 58px;
+                clicked => {
+                    root.cancel-requested();
+                }
+            }
+            Text {
+                text: ed-id == "" ? "新建提醒" : "编辑提醒";
+                font-size: 18px;
+                font-weight: 700;
+                color: Theme.text;
+                height: 32px;
+                vertical-alignment: center;
+            }
+        }
+
+        ScrollView {
+            VerticalLayout {
+                spacing: 6px;
+
+                Text {
+                    text: "提醒内容";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.sub;
+                    height: 22px;
+                    vertical-alignment: center;
+                }
+                LineEdit {
+                    text <=> root.ed-title;
+                    height: 38px;
+                }
+
+                if ed-kind != 3 : VerticalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: "时间（24 小时制）";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.sub;
+                        height: 30px;
+                        vertical-alignment: bottom;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit {
+                            text <=> root.ed-hour;
+                            input-type: number;
+                            width: 64px;
+                            height: 36px;
+                        }
+                        Text {
+                            text: ":";
+                            font-size: 16px;
+                            color: Theme.sub;
+                            width: 10px;
+                            vertical-alignment: center;
+                        }
+                        LineEdit {
+                            text <=> root.ed-minute;
+                            input-type: number;
+                            width: 64px;
+                            height: 36px;
+                        }
+                        Text {
+                            text: "小时 / 分钟";
+                            font-size: 12px;
+                            color: Theme.sub;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                Text {
+                    text: "重复方式";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.sub;
+                    height: 30px;
+                    vertical-alignment: bottom;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Chip {
+                        label: "一次";
+                        selected: root.ed-kind == 0;
+                        clicked => {
+                            root.ed-kind = 0;
+                        }
+                    }
+                    Chip {
+                        label: "每天";
+                        selected: root.ed-kind == 1;
+                        clicked => {
+                            root.ed-kind = 1;
+                        }
+                    }
+                    Chip {
+                        label: "每周";
+                        selected: root.ed-kind == 2;
+                        clicked => {
+                            root.ed-kind = 2;
+                        }
+                    }
+                    Chip {
+                        label: "间隔";
+                        selected: root.ed-kind == 3;
+                        clicked => {
+                            root.ed-kind = 3;
+                        }
+                    }
+                }
+
+                if ed-kind == 2 || ed-kind == 3 : HorizontalLayout {
+                    spacing: 5px;
+                    Chip {
+                        label: "一";
+                        chip-width: 38px;
+                        selected: root.ed-d1;
+                        clicked => {
+                            root.ed-d1 = !root.ed-d1;
+                        }
+                    }
+                    Chip {
+                        label: "二";
+                        chip-width: 38px;
+                        selected: root.ed-d2;
+                        clicked => {
+                            root.ed-d2 = !root.ed-d2;
+                        }
+                    }
+                    Chip {
+                        label: "三";
+                        chip-width: 38px;
+                        selected: root.ed-d3;
+                        clicked => {
+                            root.ed-d3 = !root.ed-d3;
+                        }
+                    }
+                    Chip {
+                        label: "四";
+                        chip-width: 38px;
+                        selected: root.ed-d4;
+                        clicked => {
+                            root.ed-d4 = !root.ed-d4;
+                        }
+                    }
+                    Chip {
+                        label: "五";
+                        chip-width: 38px;
+                        selected: root.ed-d5;
+                        clicked => {
+                            root.ed-d5 = !root.ed-d5;
+                        }
+                    }
+                    Chip {
+                        label: "六";
+                        chip-width: 38px;
+                        selected: root.ed-d6;
+                        clicked => {
+                            root.ed-d6 = !root.ed-d6;
+                        }
+                    }
+                    Chip {
+                        label: "日";
+                        chip-width: 38px;
+                        selected: root.ed-d7;
+                        clicked => {
+                            root.ed-d7 = !root.ed-d7;
+                        }
+                    }
+                }
+
+                if ed-kind == 3 : VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "每隔多少分钟";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.sub;
+                        height: 26px;
+                        vertical-alignment: bottom;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit {
+                            text <=> root.ed-interval;
+                            input-type: number;
+                            width: 64px;
+                            height: 36px;
+                        }
+                        Text {
+                            text: "分钟提醒一次";
+                            font-size: 12px;
+                            color: Theme.sub;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: "生效时段";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.sub;
+                        height: 26px;
+                        vertical-alignment: bottom;
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        LineEdit {
+                            text <=> root.ed-start-hour;
+                            input-type: number;
+                            width: 52px;
+                            height: 36px;
+                        }
+                        Text {
+                            text: ":";
+                            color: Theme.sub;
+                            width: 8px;
+                            vertical-alignment: center;
+                        }
+                        LineEdit {
+                            text <=> root.ed-start-minute;
+                            input-type: number;
+                            width: 52px;
+                            height: 36px;
+                        }
+                        Text {
+                            text: "至";
+                            font-size: 12px;
+                            color: Theme.sub;
+                            width: 22px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        LineEdit {
+                            text <=> root.ed-end-hour;
+                            input-type: number;
+                            width: 52px;
+                            height: 36px;
+                        }
+                        Text {
+                            text: ":";
+                            color: Theme.sub;
+                            width: 8px;
+                            vertical-alignment: center;
+                        }
+                        LineEdit {
+                            text <=> root.ed-end-minute;
+                            input-type: number;
+                            width: 52px;
+                            height: 36px;
+                        }
+                    }
+                }
+
+                if ed-error != "" : Text {
+                    text: ed-error;
+                    font-size: 12px;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if ed-id == "" : AppButton {
+            label: "保存";
+            width: root.width - 40px;
+            clicked => {
+                root.save-requested();
+            }
+        }
+        if ed-id != "" : HorizontalLayout {
+            spacing: 10px;
+            AppButton {
+                label: "删除";
+                primary: false;
+                danger: true;
+                width: 100px;
+                clicked => {
+                    root.ed-confirm-delete = true;
+                }
+            }
+            AppButton {
+                label: "保存";
+                width: root.width - 170px;
+                clicked => {
+                    root.save-requested();
+                }
+            }
+        }
+    }
+
+    if view == 2 : VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            Chip {
+                label: "返回";
+                chip-width: 58px;
+                clicked => {
+                    root.close-settings-requested();
+                }
+            }
+            Text {
+                text: "设置";
+                font-size: 18px;
+                font-weight: 700;
+                color: Theme.text;
+                height: 32px;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            height: 58px;
+            border-radius: 14px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+            HorizontalLayout {
+                padding: 14px;
+                Text {
+                    text: "开机自启";
+                    font-size: 14px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        checked: root.settings-autostart;
+                        toggled(v) => {
+                            root.autostart-toggled(v);
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 58px;
+            border-radius: 14px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+            HorizontalLayout {
+                padding: 14px;
+                Text {
+                    text: "启动时最小化到托盘";
+                    font-size: 14px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        checked: root.settings-start-minimized;
+                        toggled(v) => {
+                            root.start-minimized-toggled(v);
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 58px;
+            border-radius: 14px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "稍后提醒（分钟）";
+                    font-size: 14px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Chip {
+                    label: "5";
+                    chip-width: 40px;
+                    selected: root.settings-snooze == 5;
+                    clicked => {
+                        root.snooze-changed(5);
+                    }
+                }
+                Chip {
+                    label: "10";
+                    chip-width: 40px;
+                    selected: root.settings-snooze == 10;
+                    clicked => {
+                        root.snooze-changed(10);
+                    }
+                }
+                Chip {
+                    label: "15";
+                    chip-width: 40px;
+                    selected: root.settings-snooze == 15;
+                    clicked => {
+                        root.snooze-changed(15);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 58px;
+            border-radius: 14px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "数据";
+                    font-size: 14px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Chip {
+                    label: "导入";
+                    chip-width: 54px;
+                    clicked => {
+                        root.import-requested();
+                    }
+                }
+                Chip {
+                    label: "导出";
+                    chip-width: 54px;
+                    clicked => {
+                        root.export-requested();
+                    }
+                }
+                Chip {
+                    label: "打开目录";
+                    chip-width: 76px;
+                    clicked => {
+                        root.open-data-dir-requested();
+                    }
+                }
+            }
+        }
+
+        if settings-message != "" : Text {
+            text: settings-message;
+            font-size: 12px;
+            color: Theme.sub;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            border-radius: 14px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 14px;
+
+                VerticalLayout {
+                    spacing: 4px;
+
+                    Text {
+                        text: "作者";
+                        font-size: 12px;
+                        color: Theme.sub;
+                    }
+                    Text {
+                        text: "胡图图打篮球";
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+                    Text {
+                        text: "微信公众号 · 扫码关注";
+                        font-size: 12px;
+                        color: Theme.sub;
+                    }
+                }
+
+                Rectangle {
+                    width: 100px;
+                    height: 100px;
+                    border-radius: 8px;
+                    background: #FFFFFF;
+                    clip: true;
+
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: @image-url("../assets/author-qr.png");
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 58px;
+            border-radius: 14px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+            HorizontalLayout {
+                padding: 14px;
+                Text {
+                    text: "版本";
+                    font-size: 14px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: app-version;
+                    font-size: 13px;
+                    color: Theme.sub;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: #00000000;
+        }
+
+        AppButton {
+            label: "退出提醒助手";
+            primary: false;
+            width: root.width - 40px;
+            clicked => {
+                root.quit-requested();
+            }
+        }
+    }
+
+    if ed-confirm-delete : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        Rectangle {
+            width: 300px;
+            height: 172px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 16px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: "删除这条提醒？";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "删除后无法恢复";
+                    font-size: 12px;
+                    color: Theme.sub;
+                    horizontal-alignment: center;
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    AppButton {
+                        label: "确认删除";
+                        danger: true;
+                        width: 130px;
+                        clicked => {
+                            root.ed-confirm-delete = false;
+                            root.delete-requested(root.ed-id);
+                        }
+                    }
+                    AppButton {
+                        label: "取消";
+                        primary: false;
+                        width: 120px;
+                        clicked => {
+                            root.ed-confirm-delete = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if batch-confirm : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        Rectangle {
+            width: 300px;
+            height: 172px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 16px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: root.batch-title;
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "删除后无法恢复";
+                    font-size: 12px;
+                    color: Theme.sub;
+                    horizontal-alignment: center;
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    AppButton {
+                        label: "确认删除";
+                        danger: true;
+                        width: 130px;
+                        clicked => {
+                            root.batch-confirmed();
+                        }
+                    }
+                    AppButton {
+                        label: "取消";
+                        primary: false;
+                        width: 120px;
+                        clicked => {
+                            root.batch-cancelled();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AlertWindow inherits Window {
+    title: "提醒";
+    width: 400px;
+    height: 260px;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: "Microsoft YaHei UI";
+    icon: root.window-icon;
+
+    in property <image> window-icon;
+    in property <string> alert-title: "";
+    in property <string> alert-detail: "";
+    in property <string> snooze-label: "稍后 5 分钟";
+
+    callback acknowledge;
+    callback snooze;
+    callback drag-start();
+    callback drag-move(length, length);
+
+    property <length> press-x: 0px;
+    property <length> press-y: 0px;
+
+    drag-area := TouchArea {
+        width: 100%;
+        height: 100%;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.press-x = self.mouse-x;
+                root.press-y = self.mouse-y;
+                root.drag-start();
+            }
+        }
+        moved => {
+            root.drag-move(self.mouse-x - root.press-x, self.mouse-y - root.press-y);
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        border-radius: 14px;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: #C7CCD6;
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 0;
+
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 56px;
+                    height: 56px;
+                    source: root.window-icon;
+                }
+            }
+
+            Rectangle {
+                height: 14px;
+            }
+            Text {
+                text: alert-title;
+                font-size: 22px;
+                font-weight: 700;
+                color: Theme.text;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                AppButton {
+                    label: snooze-label;
+                    primary: false;
+                    width: 150px;
+                    clicked => {
+                        root.snooze();
+                    }
+                }
+                AppButton {
+                    label: "知道了";
+                    width: 120px;
+                    clicked => {
+                        root.acknowledge();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component TrayIcon inherits SystemTrayIcon {
+    tooltip: "提醒助手";
+    title: "";
+    icon: root.tray-image;
+    in property <image> tray-image;
+    in property <string> pause-label: "暂停提醒";
+
+    callback open-main();
+    callback new-reminder();
+    callback toggle-pause();
+    callback open-settings();
+    callback quit-app();
+
+    clicked => {
+        root.open-main();
+    }
+
+    Menu {
+        MenuItem {
+            title: "打开提醒列表";
+            activated => {
+                root.open-main();
+            }
+        }
+        MenuItem {
+            title: "新建提醒";
+            activated => {
+                root.new-reminder();
+            }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: root.pause-label;
+            activated => {
+                root.toggle-pause();
+            }
+        }
+        MenuItem {
+            title: "设置";
+            activated => {
+                root.open-settings();
+            }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "退出";
+            activated => {
+                root.quit-app();
+            }
+        }
+    }
+}

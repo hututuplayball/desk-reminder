@@ -1,0 +1,6 @@
+/target/
+/dist/
+assets/icon-preview.png
+*.bak
+.DS_Store
+Thumbs.db

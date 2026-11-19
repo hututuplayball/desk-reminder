@@ -1,0 +1,33 @@
+[package]
+name = "desk-reminder"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "提醒助手"
+path = "src/main.rs"
+
+[dependencies]
+auto-launch = "0.6.0"
+chrono = { version = "0.4.45", features = ["serde"] }
+directories = "6.0.0"
+rfd = { version = "0.15", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+single-instance = "0.3.3"
+slint = { version = "1.19.0", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "system-tray", "raw-window-handle-06"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[build-dependencies]
+slint-build = "1.19.0"
+winresource = "0.1"
+
+[target."cfg(windows)".dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

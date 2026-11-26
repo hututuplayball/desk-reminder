@@ -26,6 +26,11 @@ pub enum Repeat {
         hour: u32,
         minute: u32,
     },
+    Monthly {
+        day: u32,
+        hour: u32,
+        minute: u32,
+    },
     Interval {
         every_minutes: u32,
         start_minute: u32,

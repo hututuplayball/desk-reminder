@@ -167,8 +167,10 @@ export component MainWindow inherits Window {
 
     in-out property <string> ed-id: "";
     in-out property <string> ed-title: "";
-    in-out property <string> ed-hour: "09";
+    in-out property <string> ed-hour: "08";
     in-out property <string> ed-minute: "00";
+    in-out property <string> ed-date: "";
+    in-out property <string> ed-month-day: "1";
     in-out property <int> ed-kind: 0;
     in-out property <bool> ed-d1: true;
     in-out property <bool> ed-d2: true;
@@ -177,7 +179,7 @@ export component MainWindow inherits Window {
     in-out property <bool> ed-d5: true;
     in-out property <bool> ed-d6: false;
     in-out property <bool> ed-d7: false;
-    in-out property <string> ed-interval: "45";
+    in-out property <string> ed-interval: "30";
     in-out property <string> ed-start-hour: "09";
     in-out property <string> ed-start-minute: "00";
     in-out property <string> ed-end-hour: "18";
@@ -189,7 +191,7 @@ export component MainWindow inherits Window {
     in-out property <bool> settings-start-minimized: false;
     in-out property <int> settings-snooze: 5;
     in-out property <string> settings-message: "";
-    in property <string> app-version: "0.1.0";
+    in property <string> app-version: "0.1.1";
 
     callback add-requested();
     callback edit-requested(string);
@@ -205,6 +207,7 @@ export component MainWindow inherits Window {
     callback batch-cancelled();
     callback save-requested();
     callback cancel-requested();
+    callback date-preset-requested(int);
     callback open-settings-requested();
     callback close-settings-requested();
     callback autostart-toggled(bool);
@@ -741,6 +744,48 @@ export component MainWindow inherits Window {
                     height: 38px;
                 }
 
+                if ed-kind == 0 : VerticalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: "日期";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.sub;
+                        height: 30px;
+                        vertical-alignment: bottom;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit {
+                            text <=> root.ed-date;
+                            width: 118px;
+                            height: 36px;
+                        }
+                        Chip {
+                            label: "今天";
+                            chip-width: 48px;
+                            clicked => {
+                                root.date-preset-requested(0);
+                            }
+                        }
+                        Chip {
+                            label: "明天";
+                            chip-width: 48px;
+                            clicked => {
+                                root.date-preset-requested(1);
+                            }
+                        }
+                        Chip {
+                            label: "后天";
+                            chip-width: 48px;
+                            clicked => {
+                                root.date-preset-requested(2);
+                            }
+                        }
+                    }
+                }
+
                 if ed-kind != 3 : VerticalLayout {
                     spacing: 6px;
 
@@ -814,6 +859,13 @@ export component MainWindow inherits Window {
                         }
                     }
                     Chip {
+                        label: "每月";
+                        selected: root.ed-kind == 4;
+                        clicked => {
+                            root.ed-kind = 4;
+                        }
+                    }
+                    Chip {
                         label: "间隔";
                         selected: root.ed-kind == 3;
                         clicked => {
@@ -878,6 +930,33 @@ export component MainWindow inherits Window {
                         selected: root.ed-d7;
                         clicked => {
                             root.ed-d7 = !root.ed-d7;
+                        }
+                    }
+                }
+
+                if ed-kind == 4 : VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "每月几号";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.sub;
+                        height: 26px;
+                        vertical-alignment: bottom;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit {
+                            text <=> root.ed-month-day;
+                            input-type: number;
+                            width: 64px;
+                            height: 36px;
+                        }
+                        Text {
+                            text: "号";
+                            font-size: 12px;
+                            color: Theme.sub;
+                            vertical-alignment: center;
                         }
                     }
                 }

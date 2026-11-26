@@ -1,4 +1,4 @@
-use chrono::{DateTime, Datelike, Days, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Datelike, Days, Local, Months, NaiveDate, TimeZone};
 
 use crate::model::{day_bit, weekdays_label, Repeat, Reminder, ALL_DAYS};
 
@@ -51,6 +51,15 @@ pub fn should_fire(reminder: &Reminder, now: DateTime<Local>) -> bool {
         }
         Repeat::Weekly { days, hour, minute } => {
             let Some(candidate) = latest_weekly_occurrence(now, *days, *hour, *minute) else {
+                return false;
+            };
+            now >= candidate && reminder.last_fired.map_or(true, |lf| lf < candidate)
+        }
+        Repeat::Monthly { day, hour, minute } => {
+            if now.day() != *day {
+                return false;
+            }
+            let Some(candidate) = at_hm(now.date_naive(), *hour, *minute) else {
                 return false;
             };
             now >= candidate && reminder.last_fired.map_or(true, |lf| lf < candidate)
@@ -127,6 +136,26 @@ pub fn next_fire(reminder: &Reminder, now: DateTime<Local>) -> Option<DateTime<L
             }
             None
         }
+        Repeat::Monthly { day, hour, minute } => {
+            for forward in 0..=12u32 {
+                let Some(month) = now
+                    .date_naive()
+                    .checked_add_months(Months::new(forward))
+                else {
+                    continue;
+                };
+                let Some(date) = month.with_day(*day) else {
+                    continue;
+                };
+                let Some(candidate) = at_hm(date, *hour, *minute) else {
+                    continue;
+                };
+                if candidate > now || reminder.last_fired.map_or(true, |lf| lf < candidate) {
+                    return Some(candidate);
+                }
+            }
+            None
+        }
         Repeat::Interval {
             every_minutes,
             start_minute,
@@ -168,19 +197,6 @@ pub fn next_fire(reminder: &Reminder, now: DateTime<Local>) -> Option<DateTime<L
     }
 }
 
-pub fn next_once_at(hour: u32, minute: u32, now: DateTime<Local>) -> DateTime<Local> {
-    let today = at_hm(now.date_naive(), hour, minute);
-    if let Some(today) = today {
-        if today > now {
-            return today;
-        }
-    }
-    now.date_naive()
-        .checked_add_days(Days::new(1))
-        .and_then(|d| at_hm(d, hour, minute))
-        .unwrap_or(now)
-}
-
 fn fmt_when(when: DateTime<Local>, now: DateTime<Local>) -> String {
     let day_diff = when
         .date_naive()
@@ -205,6 +221,9 @@ pub fn time_label(reminder: &Reminder, now: DateTime<Local>) -> String {
         Repeat::Daily { hour, minute } => format!("每天 {:02}:{:02}", hour, minute),
         Repeat::Weekly { days, hour, minute } => {
             format!("{} {:02}:{:02}", weekdays_label(*days), hour, minute)
+        }
+        Repeat::Monthly { day, hour, minute } => {
+            format!("每月 {} 号 {:02}:{:02}", day, hour, minute)
         }
         Repeat::Interval {
             every_minutes,

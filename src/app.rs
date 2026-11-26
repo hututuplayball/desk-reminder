@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Local, Timelike};
+use chrono::{DateTime, Local, TimeZone, Timelike};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::model::{Reminder, Repeat, ALL_DAYS, WORKDAYS};
@@ -24,6 +24,7 @@ pub struct App {
     store: Store,
     paused: bool,
     manage: bool,
+    main_window_shown: bool,
     selected: HashSet<String>,
     search: String,
     queue: VecDeque<String>,
@@ -53,6 +54,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         store,
         paused: false,
         manage: false,
+        main_window_shown: false,
         selected: HashSet::new(),
         search: String::new(),
         queue: VecDeque::new(),
@@ -99,9 +101,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let start_minimized = app.borrow().store.data.settings.start_minimized;
     if !start_minimized {
-        let app = app.borrow();
-        app.ui.show()?;
-        crate::platform::center_window_when_ready(&app.ui);
+        app.borrow_mut().reveal_main();
     }
 
     slint::run_event_loop()?;
@@ -245,6 +245,16 @@ fn setup(app: &Rc<RefCell<App>>) {
     ui.on_open_data_dir_requested(with_app(weak.clone(), |app| {
         crate::platform::open_path(&app.store.dir)
     }));
+    ui.on_date_preset_requested({
+        let weak = weak.clone();
+        move |offset: i32| {
+            if let Some(app) = weak.upgrade() {
+                if let Ok(mut app) = app.try_borrow_mut() {
+                    app.set_ed_date_offset(offset);
+                }
+            }
+        }
+    });
     ui.on_import_requested(with_app(weak.clone(), |app| app.import_data()));
     ui.on_export_requested(with_app(weak.clone(), |app| app.export_data()));
     ui.on_quit_requested(|| {
@@ -300,7 +310,7 @@ fn setup(app: &Rc<RefCell<App>>) {
         move || {
             if let Some(app) = weak.upgrade() {
                 if let Ok(mut app) = app.try_borrow_mut() {
-                    app.show_main();
+                    app.reveal_main();
                 }
             }
         }
@@ -310,7 +320,7 @@ fn setup(app: &Rc<RefCell<App>>) {
         move || {
             if let Some(app) = weak.upgrade() {
                 if let Ok(mut app) = app.try_borrow_mut() {
-                    app.show_main();
+                    app.reveal_main();
                     app.start_new_reminder();
                 }
             }
@@ -329,9 +339,18 @@ impl App {
         self.ui.window().request_redraw();
     }
 
-    fn activate_window(&mut self) {
+    fn reveal_main(&mut self) {
+        let first_show = !self.main_window_shown;
         self.show_main();
+        if first_show {
+            self.main_window_shown = true;
+            crate::platform::center_window_when_ready(&self.ui);
+        }
         crate::platform::bring_to_front(self.ui.window());
+    }
+
+    fn activate_window(&mut self) {
+        self.reveal_main();
     }
 
     fn refresh_ui(&self) {
@@ -499,8 +518,8 @@ impl App {
         let ui = &self.ui;
         ui.set_ed_id("".into());
         ui.set_ed_title("".into());
-        ui.set_ed_hour("".into());
-        ui.set_ed_minute("".into());
+        ui.set_ed_hour("08".into());
+        ui.set_ed_minute("00".into());
         ui.set_ed_kind(0);
         ui.set_ed_d1(true);
         ui.set_ed_d2(true);
@@ -509,11 +528,13 @@ impl App {
         ui.set_ed_d5(true);
         ui.set_ed_d6(false);
         ui.set_ed_d7(false);
-        ui.set_ed_interval("45".into());
+        ui.set_ed_interval("30".into());
         ui.set_ed_start_hour("09".into());
         ui.set_ed_start_minute("00".into());
         ui.set_ed_end_hour("18".into());
         ui.set_ed_end_minute("00".into());
+        ui.set_ed_date(Local::now().format("%Y-%m-%d").to_string().into());
+        ui.set_ed_month_day("1".into());
         ui.set_ed_error("".into());
         ui.set_ed_confirm_delete(false);
         ui.set_view(1);
@@ -539,9 +560,9 @@ impl App {
 
         let (hour, minute) = match &reminder.repeat {
             Repeat::Once { at } => (at.hour(), at.minute()),
-            Repeat::Daily { hour, minute } | Repeat::Weekly { hour, minute, .. } => {
-                (*hour, *minute)
-            }
+            Repeat::Daily { hour, minute }
+            | Repeat::Weekly { hour, minute, .. }
+            | Repeat::Monthly { hour, minute, .. } => (*hour, *minute),
             Repeat::Interval { start_minute, .. } => (start_minute / 60, start_minute % 60),
         };
         ui.set_ed_hour(format!("{:02}", hour).into());
@@ -551,8 +572,21 @@ impl App {
             Repeat::Once { .. } => 0,
             Repeat::Daily { .. } => 1,
             Repeat::Weekly { .. } => 2,
+            Repeat::Monthly { .. } => 4,
             Repeat::Interval { .. } => 3,
         });
+
+        let date = match &reminder.repeat {
+            Repeat::Once { at } => at.format("%Y-%m-%d").to_string(),
+            _ => Local::now().format("%Y-%m-%d").to_string(),
+        };
+        ui.set_ed_date(date.into());
+
+        let month_day = match &reminder.repeat {
+            Repeat::Monthly { day, .. } => day.to_string(),
+            _ => "1".to_string(),
+        };
+        ui.set_ed_month_day(month_day.into());
 
         let days = match &reminder.repeat {
             Repeat::Weekly { days, .. } | Repeat::Interval { days, .. } => *days,
@@ -651,9 +685,28 @@ impl App {
                 return;
             };
             match kind {
-                0 => Repeat::Once {
-                    at: schedule::next_once_at(hour, minute, now),
-                },
+                0 => {
+                    let Ok(date) = chrono::NaiveDate::parse_from_str(
+                        &ui.get_ed_date().trim(),
+                        "%Y-%m-%d",
+                    ) else {
+                        ui.set_ed_error("日期格式应为 YYYY-MM-DD".into());
+                        return;
+                    };
+                    let Some(naive) = date.and_hms_opt(hour, minute, 0) else {
+                        ui.set_ed_error("时间不正确".into());
+                        return;
+                    };
+                    let Some(at) = Local.from_local_datetime(&naive).earliest() else {
+                        ui.set_ed_error("该时间在当天不存在，请换个时间".into());
+                        return;
+                    };
+                    if at <= now {
+                        ui.set_ed_error("提醒时间需要晚于现在".into());
+                        return;
+                    }
+                    Repeat::Once { at }
+                }
                 1 => Repeat::Daily { hour, minute },
                 2 => {
                     if days == 0 {
@@ -662,6 +715,17 @@ impl App {
                     }
                     Repeat::Weekly {
                         days,
+                        hour,
+                        minute,
+                    }
+                }
+                4 => {
+                    let Some(day) = parse_range(&ui.get_ed_month_day(), 1, 31) else {
+                        ui.set_ed_error("每月日期需要在 1 到 31 之间".into());
+                        return;
+                    };
+                    Repeat::Monthly {
+                        day,
                         hour,
                         minute,
                     }
@@ -888,6 +952,17 @@ impl App {
         self.ui.set_settings_snooze(minutes as i32);
     }
 
+    fn set_ed_date_offset(&mut self, offset: i32) {
+        let Some(date) = Local::now()
+            .date_naive()
+            .checked_add_days(chrono::Days::new(offset.max(0) as u64))
+        else {
+            return;
+        };
+        self.ui.set_ed_date(date.format("%Y-%m-%d").to_string().into());
+        self.ui.set_ed_error("".into());
+    }
+
     fn set_autostart(&mut self, enabled: bool) {
         let _ = crate::autostart::set_enabled(enabled);
         let actual = crate::autostart::is_enabled();
@@ -919,8 +994,7 @@ impl App {
         ui.set_settings_snooze(self.store.data.settings.snooze_minutes as i32);
         ui.set_settings_message("".into());
         ui.set_view(2);
-        let _ = ui.show();
-        ui.window().request_redraw();
+        self.reveal_main();
     }
 
     fn export_data(&mut self) {

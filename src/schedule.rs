@@ -264,3 +264,20 @@ pub fn meta_label(reminder: &Reminder, now: DateTime<Local>, paused: bool) -> St
         None => "已结束".into(),
     }
 }
+
+// 今天被静音的提醒：下一次从明天零点起算
+pub fn next_fire_from_tomorrow(reminder: &Reminder, now: DateTime<Local>) -> Option<DateTime<Local>> {
+    let tomorrow = now
+        .date_naive()
+        .checked_add_days(Days::new(1))?
+        .and_hms_opt(0, 0, 0)?;
+    let start = Local.from_local_datetime(&tomorrow).earliest()?;
+    next_fire(reminder, start)
+}
+
+pub fn muted_meta_label(reminder: &Reminder, now: DateTime<Local>) -> String {
+    match next_fire_from_tomorrow(reminder, now) {
+        Some(next) => format!("今天已静音 · 下次 {}", fmt_when(next, now)),
+        None => "今天已静音".into(),
+    }
+}

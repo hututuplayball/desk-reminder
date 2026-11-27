@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use chrono::Local;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
@@ -33,12 +34,35 @@ pub struct StoreData {
     pub reminders: Vec<Reminder>,
     #[serde(default)]
     pub settings: Settings,
+    // 被静音的提醒 ID 到静音当天日期（YYYY-MM-DD），跨天后自动失效
+    #[serde(default)]
+    pub muted_today: MutedMap,
+}
+
+pub type MutedMap = std::collections::BTreeMap<String, String>;
+
+pub fn date_to_key(date: chrono::NaiveDate) -> String {
+    date.format("%Y-%m-%d").to_string()
+}
+
+pub fn key_to_date(key: &str) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::parse_from_str(key, "%Y-%m-%d").ok()
 }
 
 pub struct Store {
     pub dir: PathBuf,
     path: PathBuf,
     pub data: StoreData,
+    // 启动时数据文件有问题，需要在界面上告知用户
+    pub warning: Option<String>,
+}
+
+fn parse(path: &std::path::Path) -> Option<StoreData> {
+    let text = fs::read_to_string(path).ok()?;
+    match serde_json::from_str::<StoreData>(&text) {
+        Ok(data) => Some(data),
+        Err(_) => None,
+    }
 }
 
 impl Store {
@@ -48,20 +72,41 @@ impl Store {
             .unwrap_or_else(|| PathBuf::from("."));
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("reminders.json");
-        let data = match fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<StoreData>(&text) {
-                Ok(data) => data,
-                Err(_) => {
-                    let _ = fs::rename(&path, dir.join("reminders.json.bak"));
-                    StoreData::default()
+        let backup = dir.join("reminders.json.bak");
+
+        let mut warning = None;
+        let data = if path.exists() {
+            match parse(&path) {
+                Some(data) => data,
+                None => {
+                    // 主文件坏了：先保住现场，再尝试从备份恢复
+                    let stamp = Local::now().format("%Y%m%d-%H%M%S");
+                    let _ = fs::rename(&path, dir.join(format!("reminders.json.corrupt-{stamp}")));
+                    match parse(&backup) {
+                        Some(data) => {
+                            warning = Some("数据文件损坏，已从备份恢复，请检查提醒是否完整".into());
+                            data
+                        }
+                        None => {
+                            warning = Some("数据文件损坏且没有可用备份，已重置为空列表".into());
+                            StoreData::default()
+                        }
+                    }
                 }
-            },
-            Err(_) => StoreData::default(),
+            }
+        } else {
+            StoreData::default()
         };
-        Self { dir, path, data }
+        Self { dir, path, data, warning }
     }
 
     pub fn save(&self) {
+        // 写入前先把当前有效文件留一份，损坏时才有东西可恢复
+        if let Ok(text) = fs::read_to_string(&self.path) {
+            if serde_json::from_str::<StoreData>(&text).is_ok() {
+                let _ = fs::write(self.path.with_extension("json.bak"), text);
+            }
+        }
         let Ok(json) = serde_json::to_string_pretty(&self.data) else {
             return;
         };

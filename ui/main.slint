@@ -20,6 +20,16 @@ export struct ReminderRow {
     meta-label: string,
     enabled: bool,
     selected: bool,
+    muted: bool,
+    // 单次提醒没有「今天不再提醒」的意义，不显示静音按钮
+    once: bool,
+}
+
+export struct CalendarCell {
+    day: int,
+    in-month: bool,
+    selected: bool,
+    today: bool,
 }
 
 component AppButton inherits Rectangle {
@@ -31,10 +41,13 @@ component AppButton inherits Rectangle {
     height: 40px;
     border-radius: 10px;
     background: danger
-        ? (press.pressed ? #C93A3F : Theme.danger)
+        ? (press.pressed ? #C93A3F : press.has-hover ? #EF5A5F : Theme.danger)
         : primary
-            ? (press.pressed ? Theme.accent-dark : Theme.accent)
-            : (press.pressed ? #E9EDF5 : Theme.card);
+            ? (press.pressed ? Theme.accent-dark : press.has-hover ? #5B86FF : Theme.accent)
+            : (press.pressed ? #E9EDF5 : press.has-hover ? #FAFBFE : Theme.card);
+    animate background {
+        duration: 160ms;
+    }
     border-width: (primary || danger) ? 0px : 1px;
     border-color: Theme.line;
 
@@ -68,11 +81,16 @@ component Chip inherits Rectangle {
     width: chip-width;
     height: 32px;
     border-radius: 9px;
-    background: selected ? Theme.accent : Theme.card;
+    background: selected
+        ? Theme.accent
+        : (press.pressed ? #E9EDF5 : press.has-hover ? #FAFBFE : Theme.card);
     border-width: 1px;
-    border-color: selected ? Theme.accent : Theme.line;
+    border-color: selected ? Theme.accent : (press.has-hover ? #D5DAE6 : Theme.line);
+    animate background, border-color {
+        duration: 160ms;
+    }
 
-    TouchArea {
+    press := TouchArea {
         width: 100%;
         height: 100%;
         mouse-cursor: pointer;
@@ -97,23 +115,24 @@ component Switch inherits Rectangle {
     in property <bool> checked: false;
     callback toggled(bool);
 
-    width: 42px;
-    height: 24px;
-    border-radius: 12px;
-    background: checked ? Theme.accent : #D6DBE5;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: checked ? Theme.accent : #D9DEE9;
     animate background {
-        duration: 120ms;
+        duration: 200ms;
     }
 
     Rectangle {
-        width: 18px;
-        height: 18px;
+        width: 20px;
+        height: 20px;
         y: 3px;
-        x: checked ? parent.width - 21px : 3px;
-        border-radius: 9px;
+        x: checked ? parent.width - 23px : 3px;
+        border-radius: 10px;
         background: #FFFFFF;
         animate x {
-            duration: 120ms;
+            duration: 220ms;
+            easing: ease-out;
         }
     }
 
@@ -123,6 +142,112 @@ component Switch inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             root.toggled(!root.checked);
+        }
+    }
+}
+
+// 数值输入框：左侧可输入，右侧上下箭头可点也可滚轮增减
+component SpinEdit inherits Rectangle {
+    in property <string> text;
+    in-out property <string> value;
+    in property <length> field-width: 68px;
+    in property <bool> show-arrows: true;
+    callback scrolled(string, int);
+    property <bool> hovered: false;
+
+    width: field-width;
+    height: 36px;
+    border-radius: 10px;
+    background: input.has-focus || root.hovered ? #FFFFFF : #F7F8FB;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : root.hovered ? #D5DAE6 : Theme.line;
+    animate background, border-color {
+        duration: 160ms;
+    }
+    clip: true;
+
+    input := TextInput {
+        x: root.show-arrows ? 2px : 6px;
+        width: root.show-arrows ? parent.width - 26px : parent.width - 12px;
+        height: parent.height;
+        text <=> root.value;
+        single-line: true;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        color: Theme.text;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: #FFFFFF;
+    }
+
+    if root.show-arrows : Rectangle {
+        x: parent.width - 25px;
+        y: 6px;
+        width: 1px;
+        height: parent.height - 12px;
+        background: Theme.line;
+    }
+
+    if root.show-arrows : Rectangle {
+        x: parent.width - 24px;
+        y: 0px;
+        width: 24px;
+        height: parent.height;
+
+        property <color> arrow-ink: up-press.pressed || down-press.pressed ? Theme.accent
+            : (up-press.has-hover || down-press.has-hover) ? Theme.text : #A9AFC0;
+
+        arrows := TouchArea {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            mouse-cursor: MouseCursor.default;
+            scroll-event(event) => {
+                root.scrolled(root.text, event.delta-y > 0 ? 1 : -1);
+                return accept;
+            }
+        }
+
+        Image {
+            x: (parent.width - 12px) / 2;
+            y: (parent.height / 2 - 12px) / 2;
+            width: 12px;
+            height: 12px;
+            source: @image-url("../assets/icons/chevron-up.svg");
+            colorize: parent.arrow-ink;
+        }
+
+        Image {
+            x: (parent.width - 12px) / 2;
+            y: parent.height / 2 + (parent.height / 2 - 12px) / 2;
+            width: 12px;
+            height: 12px;
+            source: @image-url("../assets/icons/chevron-down.svg");
+            colorize: parent.arrow-ink;
+        }
+
+        up-press := TouchArea {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: parent.height / 2;
+            mouse-cursor: pointer;
+            clicked => {
+                root.scrolled(root.text, 1);
+            }
+        }
+
+        down-press := TouchArea {
+            x: 0px;
+            y: parent.height / 2;
+            width: 100%;
+            height: parent.height / 2;
+            mouse-cursor: pointer;
+            clicked => {
+                root.scrolled(root.text, -1);
+            }
         }
     }
 }
@@ -145,6 +270,7 @@ export component MainWindow inherits Window {
     in-out property <string> search-text: "";
     in-out property <int> reminder-count: 0;
     in-out property <string> summary-label: "";
+    in-out property <string> banner: "";
     in-out property <string> batch-label: "删除所选";
     in-out property <string> batch-title: "删除选中的提醒？";
     in-out property <bool> batch-confirm: false;
@@ -187,11 +313,15 @@ export component MainWindow inherits Window {
     in-out property <string> ed-error: "";
     in-out property <bool> ed-confirm-delete: false;
 
+    in-out property <bool> calendar-open: false;
+    in-out property <string> calendar-title: "";
+    in-out property <[CalendarCell]> calendar-cells: [];
+
     in-out property <bool> settings-autostart: false;
     in-out property <bool> settings-start-minimized: false;
     in-out property <int> settings-snooze: 5;
     in-out property <string> settings-message: "";
-    in property <string> app-version: "0.1.1";
+    in property <string> app-version: "0.1.2";
 
     callback add-requested();
     callback edit-requested(string);
@@ -208,7 +338,14 @@ export component MainWindow inherits Window {
     callback save-requested();
     callback cancel-requested();
     callback date-preset-requested(int);
+    callback calendar-open-requested();
+    callback calendar-month-requested(int);
+    callback calendar-pick-requested(int);
+    callback unmute-requested(string);
+    callback mute-requested(string);
+    callback spin-scrolled(string, int);
     callback open-settings-requested();
+    callback banner-dismissed();
     callback close-settings-requested();
     callback autostart-toggled(bool);
     callback start-minimized-toggled(bool);
@@ -222,14 +359,53 @@ export component MainWindow inherits Window {
         padding: 20px;
         spacing: 10px;
 
+        if root.banner != "" : Rectangle {
+            height: 40px;
+            border-radius: 10px;
+            background: #FFF6E5;
+            border-width: 1px;
+            border-color: #F5D9A8;
+
+            Text {
+                x: 12px;
+                width: parent.width - 44px;
+                height: parent.height;
+                text: root.banner;
+                font-size: 12px;
+                color: #8A5A00;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                x: parent.width - 32px;
+                width: 24px;
+                height: parent.height;
+                text: "×";
+                font-size: 16px;
+                color: #B47A1A;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                x: parent.width - 36px;
+                width: 36px;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.banner = "";
+                }
+            }
+        }
+
         HorizontalLayout {
             alignment: space-between;
             VerticalLayout {
                 alignment: center;
-                spacing: 6px;
+                spacing: 3px;
                 Text {
                     text: "提醒";
-                    font-size: 22px;
+                    font-size: 24px;
                     font-weight: 700;
                     color: Theme.text;
                 }
@@ -243,7 +419,7 @@ export component MainWindow inherits Window {
                 text: app-paused ? "已暂停" : "";
                 font-size: 12px;
                 color: Theme.danger;
-                height: 32px;
+                height: 38px;
                 vertical-alignment: center;
             }
             HorizontalLayout {
@@ -252,7 +428,7 @@ export component MainWindow inherits Window {
                     label: root.all-selected ? "取消全选" : "全选";
                     selected: false;
                     chip-width: 76px;
-                    height: 30px;
+                    height: 32px;
                     clicked => {
                         root.select-all-requested();
                     }
@@ -260,17 +436,37 @@ export component MainWindow inherits Window {
                 Chip {
                     label: root.manage-mode ? "完成" : "管理";
                     selected: root.manage-mode;
-                    height: 30px;
+                    height: 32px;
                     clicked => {
                         root.manage-toggled();
                     }
                 }
-                if !root.manage-mode : Chip {
-                    label: "设置";
-                    selected: false;
-                    height: 30px;
-                    clicked => {
-                        root.open-settings-requested();
+                if !root.manage-mode : Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 10px;
+                    background: settings-press.pressed ? #E9EDF5 : settings-press.has-hover ? #FAFBFE : Theme.card;
+                    border-width: 1px;
+                    border-color: settings-press.has-hover ? #DCE1EC : Theme.line;
+                    animate background, border-color {
+                        duration: 160ms;
+                    }
+
+                    Image {
+                        x: (parent.width - 18px) / 2;
+                        y: (parent.height - 18px) / 2;
+                        width: 18px;
+                        height: 18px;
+                        source: @image-url("../assets/icons/settings.svg");
+                        colorize: settings-press.has-hover ? Theme.text : Theme.sub;
+                    }
+                    settings-press := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.open-settings-requested();
+                        }
                     }
                 }
             }
@@ -278,25 +474,36 @@ export component MainWindow inherits Window {
 
         if root.reminder-count > 0 : HorizontalLayout {
             Rectangle {
-                height: 38px;
+                height: 40px;
                 horizontal-stretch: 1;
-                border-radius: 10px;
-                background: Theme.card;
-                border-width: 1px;
-                border-color: Theme.line;
+                border-radius: 12px;
+                background: search-focus.has-focus ? Theme.card : #F7F8FB;
+                border-width: search-focus.has-focus ? 2px : 1px;
+                border-color: search-focus.has-focus ? Theme.accent : Theme.line;
+                animate background, border-color {
+                    duration: 160ms;
+                }
                 clip: true;
 
-                TextInput {
-                    x: 12px;
-                    width: parent.width - 44px;
+                Image {
+                    x: 13px;
+                    y: (parent.height - 16px) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("../assets/icons/search.svg");
+                    colorize: Theme.sub;
+                }
+                search-focus := TextInput {
+                    x: 36px;
+                    width: parent.width - 68px;
                     height: parent.height;
                     text <=> root.search-text;
                     single-line: true;
                     font-size: 14px;
                     color: Theme.text;
                     vertical-alignment: center;
-                    selection-background-color: transparent;
-                    selection-foreground-color: Theme.text;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: #FFFFFF;
                     edited => {
                         root.search-changed(root.search-text);
                     }
@@ -363,16 +570,14 @@ export component MainWindow inherits Window {
                     background: Theme.card;
                     border-width: 1px;
                     border-color: root.drag-id == row.id ? Theme.accent : Theme.line;
-                    drop-shadow-color: root.drag-active && root.drag-id == row.id ? #00000024 : transparent;
-                    drop-shadow-blur: root.drag-active && root.drag-id == row.id ? 14px : 0px;
-                    drop-shadow-offset-y: root.drag-active && root.drag-id == row.id ? 5px : 0px;
+                    opacity: row.enabled || root.manage-mode ? 1 : 0.6;
 
-                    animate y {
-                        duration: root.drag-active && !root.drag-settling && root.drag-id == row.id ? 0ms : 150ms;
+                    animate y, opacity, border-color {
+                        duration: root.drag-active && !root.drag-settling && root.drag-id == row.id ? 0ms : 180ms;
                         easing: ease-out;
                     }
 
-                    TouchArea {
+                    row-touch := TouchArea {
                         width: 100%;
                         height: 100%;
                         mouse-cursor: pointer;
@@ -414,12 +619,66 @@ export component MainWindow inherits Window {
                             horizontal-stretch: 1;
                             VerticalLayout {
                                 spacing: 4px;
-                                Text {
-                                    text: row.title;
-                                    font-size: 16px;
-                                    font-weight: 600;
-                                    color: row.enabled ? Theme.text : Theme.sub;
-                                    overflow: elide;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: row.title;
+                                        font-size: 16px;
+                                        font-weight: 600;
+                                        color: row.enabled ? Theme.text : Theme.sub;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    if row.enabled && !row.once && row.muted : Rectangle {
+                                        width: 48px;
+                                        height: 20px;
+                                        border-radius: 10px;
+                                        background: unmute-press.has-hover ? Theme.accent : #EEF3FF;
+                                        Text {
+                                            width: 100%;
+                                            height: 100%;
+                                            text: "已静音";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: unmute-press.has-hover ? #FFFFFF : Theme.accent;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        unmute-press := TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.unmute-requested(row.id);
+                                            }
+                                        }
+                                    }
+                                    if row.enabled && !row.once && !row.muted : Rectangle {
+                                        width: 36px;
+                                        height: 20px;
+                                        border-radius: 10px;
+                                        background: mute-press.has-hover ? #E4E8F0 : #F1F3F8;
+                                        Text {
+                                            width: 100%;
+                                            height: 100%;
+                                            text: "静音";
+                                            font-size: 11px;
+                                            color: mute-press.has-hover ? Theme.text : #A2A9BB;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        mute-press := TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.mute-requested(row.id);
+                                            }
+                                        }
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                    }
                                 }
                                 Text {
                                     text: row.time-label;
@@ -431,7 +690,7 @@ export component MainWindow inherits Window {
                                 Text {
                                     text: row.meta-label;
                                     font-size: 12px;
-                                    color: Theme.sub;
+                                    color: row.muted ? Theme.accent : Theme.sub;
                                     overflow: elide;
                                 }
                             }
@@ -525,6 +784,7 @@ export component MainWindow inherits Window {
 
                         if !root.manage-mode : VerticalLayout {
                             alignment: center;
+                            spacing: 6px;
                             Switch {
                                 checked: row.enabled;
                                 toggled(v) => {
@@ -682,6 +942,13 @@ export component MainWindow inherits Window {
                         color: Theme.sub;
                         horizontal-alignment: center;
                     }
+                    if root.search-text == "" : AppButton {
+                        label: "＋ 新建提醒";
+                        width: 150px;
+                        clicked => {
+                            root.add-requested();
+                        }
+                    }
                 }
             }
         }
@@ -739,9 +1006,40 @@ export component MainWindow inherits Window {
                     height: 22px;
                     vertical-alignment: center;
                 }
-                LineEdit {
-                    text <=> root.ed-title;
-                    height: 38px;
+                Rectangle {
+                    height: 42px;
+                    border-radius: 12px;
+                    background: ed-title-input.has-focus ? #FFFFFF : #F7F8FB;
+                    border-width: ed-title-input.has-focus ? 2px : 1px;
+                    border-color: ed-title-input.has-focus ? Theme.accent : Theme.line;
+                    animate background, border-color {
+                        duration: 160ms;
+                    }
+                    clip: true;
+
+                    ed-title-input := TextInput {
+                        x: 13px;
+                        width: parent.width - 26px;
+                        height: parent.height;
+                        text <=> root.ed-title;
+                        single-line: true;
+                        font-size: 14px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        selection-background-color: Theme.accent;
+                        selection-foreground-color: #FFFFFF;
+                        key-pressed(event) => {
+                            if (event.text == Key.Escape) {
+                                root.cancel-requested();
+                                return accept;
+                            }
+                            if (event.text == Key.Return) {
+                                root.save-requested();
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
                 }
 
                 if ed-kind == 0 : VerticalLayout {
@@ -757,30 +1055,49 @@ export component MainWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 6px;
-                        LineEdit {
-                            text <=> root.ed-date;
-                            width: 118px;
+                        SpinEdit {
+                            text: "date";
+                            value <=> root.ed-date;
+                            field-width: 112px;
+                            show-arrows: false;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
+                        }
+                        for preset in 3 : Chip {
+                            label: preset == 0 ? "今天" : preset == 1 ? "明天" : "后天";
+                            chip-width: 44px;
+                            clicked => {
+                                root.date-preset-requested(preset);
+                            }
+                        }
+                        Rectangle {
+                            width: 36px;
                             height: 36px;
-                        }
-                        Chip {
-                            label: "今天";
-                            chip-width: 48px;
-                            clicked => {
-                                root.date-preset-requested(0);
+                            border-radius: 10px;
+                            background: cal-press.pressed ? #E9EDF5 : cal-press.has-hover ? #FAFBFE : Theme.card;
+                            border-width: 1px;
+                            border-color: cal-press.has-hover ? #DCE1EC : Theme.line;
+                            animate background, border-color {
+                                duration: 160ms;
                             }
-                        }
-                        Chip {
-                            label: "明天";
-                            chip-width: 48px;
-                            clicked => {
-                                root.date-preset-requested(1);
+
+                            Image {
+                                x: (parent.width - 18px) / 2;
+                                y: (parent.height - 18px) / 2;
+                                width: 18px;
+                                height: 18px;
+                                source: @image-url("../assets/icons/calendar.svg");
+                                colorize: cal-press.has-hover ? Theme.text : Theme.sub;
                             }
-                        }
-                        Chip {
-                            label: "后天";
-                            chip-width: 48px;
-                            clicked => {
-                                root.date-preset-requested(2);
+
+                            cal-press := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.calendar-open-requested();
+                                }
                             }
                         }
                     }
@@ -799,24 +1116,27 @@ export component MainWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 6px;
-                        LineEdit {
-                            text <=> root.ed-hour;
-                            input-type: number;
-                            width: 64px;
-                            height: 36px;
+                        SpinEdit {
+                            value <=> root.ed-hour; text: "hour";
+                            field-width: 68px;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
                         }
                         Text {
                             text: ":";
                             font-size: 16px;
+                            font-weight: 600;
                             color: Theme.sub;
                             width: 10px;
                             vertical-alignment: center;
                         }
-                        LineEdit {
-                            text <=> root.ed-minute;
-                            input-type: number;
-                            width: 64px;
-                            height: 36px;
+                        SpinEdit {
+                            value <=> root.ed-minute; text: "minute";
+                            field-width: 68px;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
                         }
                         Text {
                             text: "小时 / 分钟";
@@ -946,11 +1266,12 @@ export component MainWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 6px;
-                        LineEdit {
-                            text <=> root.ed-month-day;
-                            input-type: number;
-                            width: 64px;
-                            height: 36px;
+                        SpinEdit {
+                            value <=> root.ed-month-day; text: "month-day";
+                            field-width: 68px;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
                         }
                         Text {
                             text: "号";
@@ -973,11 +1294,12 @@ export component MainWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 6px;
-                        LineEdit {
-                            text <=> root.ed-interval;
-                            input-type: number;
-                            width: 64px;
-                            height: 36px;
+                        SpinEdit {
+                            value <=> root.ed-interval; text: "interval";
+                            field-width: 68px;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
                         }
                         Text {
                             text: "分钟提醒一次";
@@ -996,11 +1318,12 @@ export component MainWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 5px;
-                        LineEdit {
-                            text <=> root.ed-start-hour;
-                            input-type: number;
-                            width: 52px;
-                            height: 36px;
+                        SpinEdit {
+                            value <=> root.ed-start-hour; text: "start-hour";
+                            field-width: 52px;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
                         }
                         Text {
                             text: ":";
@@ -1008,11 +1331,12 @@ export component MainWindow inherits Window {
                             width: 8px;
                             vertical-alignment: center;
                         }
-                        LineEdit {
-                            text <=> root.ed-start-minute;
-                            input-type: number;
-                            width: 52px;
-                            height: 36px;
+                        SpinEdit {
+                            value <=> root.ed-start-minute; text: "start-minute";
+                            field-width: 52px;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
                         }
                         Text {
                             text: "至";
@@ -1022,11 +1346,12 @@ export component MainWindow inherits Window {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
-                        LineEdit {
-                            text <=> root.ed-end-hour;
-                            input-type: number;
-                            width: 52px;
-                            height: 36px;
+                        SpinEdit {
+                            value <=> root.ed-end-hour; text: "end-hour";
+                            field-width: 52px;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
                         }
                         Text {
                             text: ":";
@@ -1034,11 +1359,12 @@ export component MainWindow inherits Window {
                             width: 8px;
                             vertical-alignment: center;
                         }
-                        LineEdit {
-                            text <=> root.ed-end-minute;
-                            input-type: number;
-                            width: 52px;
-                            height: 36px;
+                        SpinEdit {
+                            value <=> root.ed-end-minute; text: "end-minute";
+                            field-width: 52px;
+                            scrolled(field, direction) => {
+                                root.spin-scrolled(field, direction);
+                            }
                         }
                     }
                 }
@@ -1367,6 +1693,168 @@ export component MainWindow inherits Window {
         }
     }
 
+    if calendar-open : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: #00000033;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => {
+                root.calendar-open = false;
+            }
+        }
+
+        Rectangle {
+            width: 348px;
+            height: 336px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 16px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            // 顶栏：上个月、年月、下个月
+            Rectangle {
+                x: 16px;
+                y: 14px;
+                width: parent.width - 32px;
+                height: 36px;
+
+                Text {
+                    text: root.calendar-title;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    x: 36px;
+                    width: parent.width - 72px;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    x: 0px;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 10px;
+                    background: prev-press.has-hover ? #F3F5F9 : transparent;
+                    Image {
+                        x: (parent.width - 16px) / 2;
+                        y: (parent.height - 16px) / 2;
+                        width: 16px;
+                        height: 16px;
+                        source: @image-url("../assets/icons/chevron-left.svg");
+                        colorize: Theme.sub;
+                    }
+                    prev-press := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.calendar-month-requested(-1);
+                        }
+                    }
+                }
+
+                Rectangle {
+                    x: parent.width - 36px;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 10px;
+                    background: next-press.has-hover ? #F3F5F9 : transparent;
+                    Image {
+                        x: (parent.width - 16px) / 2;
+                        y: (parent.height - 16px) / 2;
+                        width: 16px;
+                        height: 16px;
+                        source: @image-url("../assets/icons/chevron-right.svg");
+                        colorize: Theme.sub;
+                    }
+                    next-press := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.calendar-month-requested(1);
+                        }
+                    }
+                }
+            }
+
+            // 星期表头
+            HorizontalLayout {
+                x: 14px;
+                y: 60px;
+                width: parent.width - 28px;
+                height: 26px;
+                padding: 0px;
+                for name in 7 : Text {
+                    text: name == 0 ? "一" : name == 1 ? "二" : name == 2 ? "三" : name == 3 ? "四" : name == 4 ? "五" : name == 5 ? "六" : "日";
+                    font-size: 12px;
+                    color: Theme.sub;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // 日期格
+            Rectangle {
+                x: 14px;
+                y: 90px;
+                width: parent.width - 28px;
+                height: 236px;
+
+                for cell[i] in calendar-cells : Rectangle {
+                    x: mod(i, 7) * (parent.width / 7);
+                    y: floor(i / 7) * 39px;
+                    width: parent.width / 7;
+                    height: 36px;
+
+                    Rectangle {
+                        x: (parent.width - 32px) / 2;
+                        y: 2px;
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 10px;
+                        background: cell.selected ? Theme.accent : cell.today ? Theme.accent-soft : day-press.has-hover ? #F3F5F9 : transparent;
+                    }
+
+                    Text {
+                        width: parent.width;
+                        height: 36px;
+                        text: cell.day;
+                        font-size: 13px;
+                        font-weight: cell.selected || cell.today ? 700 : 400;
+                        color: cell.selected ? #FFFFFF : cell.in-month ? Theme.text : #C3C9D6;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    day-press := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (cell.in-month) {
+                                root.calendar-pick-requested(cell.day);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if ed-confirm-delete : Rectangle {
         x: 0;
         y: 0;
@@ -1510,6 +1998,7 @@ export component AlertWindow inherits Window {
     in property <image> window-icon;
     in property <string> alert-title: "";
     in property <string> alert-detail: "";
+    in property <string> alert-note: "";
     in property <string> snooze-label: "稍后 5 分钟";
 
     callback acknowledge;
@@ -1569,6 +2058,28 @@ export component AlertWindow inherits Window {
                 color: Theme.text;
                 horizontal-alignment: center;
                 wrap: word-wrap;
+            }
+
+            if alert-detail != "" : Rectangle {
+                height: 6px;
+            }
+            if alert-detail != "" : Text {
+                text: alert-detail;
+                font-size: 13px;
+                color: Theme.sub;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+
+            if alert-note != "" : Rectangle {
+                height: 6px;
+            }
+            if alert-note != "" : Text {
+                text: alert-note;
+                font-size: 12px;
+                color: Theme.danger;
+                horizontal-alignment: center;
+                overflow: elide;
             }
 
             Rectangle {

@@ -1,8 +1,12 @@
 pub fn tray_icon() -> slint::Image {
-    app_icon(32)
+    app_icon(32, false)
 }
 
-pub fn app_icon(size: u32) -> slint::Image {
+pub fn tray_icon_paused() -> slint::Image {
+    app_icon(32, true)
+}
+
+pub fn app_icon(size: u32, paused: bool) -> slint::Image {
     const SS: u32 = 4;
     let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(size, size);
     let pixels = buffer.make_mut_slice();
@@ -12,6 +16,7 @@ pub fn app_icon(size: u32) -> slint::Image {
         for px in 0..size {
             let mut inside = 0u32;
             let mut bell = 0u32;
+            let mut slash = 0u32;
             for sy in 0..SS {
                 for sx in 0..SS {
                     let x = (px as f32 + (sx as f32 + 0.5) / SS as f32) / size_f;
@@ -22,6 +27,9 @@ pub fn app_icon(size: u32) -> slint::Image {
                     inside += 1;
                     if in_bell(x, y) {
                         bell += 1;
+                    }
+                    if paused && in_slash(x, y) {
+                        slash += 1;
                     }
                 }
             }
@@ -37,15 +45,19 @@ pub fn app_icon(size: u32) -> slint::Image {
                 continue;
             }
 
+            // 暂停时整体压成灰色
             let (br, bg, bb) = gradient((py as f32 + 0.5) / size_f);
+            let gray = 0.299 * br + 0.587 * bg + 0.114 * bb;
+            let (br, bg, bb) = if paused { (gray, gray, gray) } else { (br, bg, bb) };
             let white = bell as f32 / inside as f32;
             let coverage = inside as f32 / (SS * SS) as f32;
+            let slash_ratio = slash as f32 / inside as f32;
 
             pixels[index] = slint::Rgba8Pixel {
                 r: (br + (255.0 - br) * white).round() as u8,
                 g: (bg + (255.0 - bg) * white).round() as u8,
                 b: (bb + (255.0 - bb) * white).round() as u8,
-                a: (coverage * 255.0).round() as u8,
+                a: ((coverage * (1.0 - slash_ratio * 0.85)) * 255.0).round() as u8,
             };
         }
     }
@@ -83,6 +95,11 @@ fn dist2(x: f32, y: f32, cx: f32, cy: f32) -> f32 {
     let dx = x - cx;
     let dy = y - cy;
     dx * dx + dy * dy
+}
+
+// 从左上到右下穿过图标的一条斜线
+fn in_slash(x: f32, y: f32) -> bool {
+    (y - x).abs() <= 0.055
 }
 
 fn in_bell(x: f32, y: f32) -> bool {

@@ -1,6 +1,7 @@
 /target/
 /dist/
 assets/icon-preview.png
+/prototype/
 *.bak
 .DS_Store
 Thumbs.db
